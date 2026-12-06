@@ -66,6 +66,9 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
 .fig{position:relative;height:120px;margin-top:10px}
 .fig svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.actions .gm{grid-column:1/-1;display:flex;align-items:center;justify-content:center;text-decoration:none;background:#1a73e8;border-color:#1a73e8;color:#fff;min-height:48px}
+.gmn{grid-column:1/-1;margin:-2px 0 4px;font-size:13px;color:var(--mute)}
+@media (pointer:coarse){#sim{display:none}}
 .actions .go{grid-column:1/-1;background:var(--ink);color:var(--panel);border-color:var(--ink);min-height:52px;font-size:18px}
 .saved{list-style:none;padding:0;margin:0;display:grid;gap:6px}
 .saved li{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:12px;padding:4px 4px 4px 12px}
@@ -171,6 +174,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
     <div class="prog"><i id="sProg"></i></div>
     <div class="hbtns">
       <button class="btn" id="recenter" type="button">Recentrer</button>
+      <button class="btn" id="voice" type="button" aria-pressed="true">Voix : oui</button>
       <button class="btn" id="sim" type="button">Simulation</button>
       <button class="btn red" id="stop" type="button">Terminer</button>
     </div>
@@ -404,7 +408,10 @@ function detail(r){
   $('#detail').innerHTML=`${m?`<div class="mix">${['path','quiet','road'].map(k=>`<i style="width:${pc(k)}%;background:${COL[k]}"></i>`).join('')}</div>
   <div class="legend"><span><i style="background:${COL.path}"></i>Chemins ${Math.round(pc('path'))} %</span><span><i style="background:${COL.quiet}"></i>Trottoirs, rues calmes ${Math.round(pc('quiet'))} %</span><span><i style="background:${COL.road}"></i>Routes ${Math.round(pc('road'))} %</span>${r.surf?`<span>Non goudronné ${Math.round(r.surf.soft/(r.surf.soft+r.surf.hard||1)*100)} %</span>`:''}</div>`:''}
   <div class="fig" id="prof"><svg></svg></div>
-  <div class="actions"><button class="btn go" id="go" type="button">Suivre ce parcours</button><button class="btn" id="save" type="button">Enregistrer</button><button class="btn" id="gpx" type="button">Exporter GPX</button></div>`;
+  <div class="actions"><button class="btn go" id="go" type="button">Suivre dans l'app (guidage vocal)</button>
+  <a class="btn gm" href="${gmaps(r)}" target="_blank" rel="noopener">Ouvrir dans Google Maps</a>
+  <p class="gmn">Google Maps reçoit ${GMW} points de passage et recalcule son propre chemin entre eux : le trajet peut un peu différer (plat et chemins non garantis).</p>
+  <button class="btn" id="save" type="button">Enregistrer</button><button class="btn" id="gpx" type="button">Exporter GPX</button></div>`;
   profile(r);
   $('#go').onclick=()=>startFollow(r);
   $('#save').onclick=()=>{const list=store.get('rp-saved',[]);const d=new Date();
@@ -428,6 +435,18 @@ function profile(r){
     const c=s.querySelector('#cur');if(c){c.setAttribute('x1',e.clientX-bx.left);c.setAttribute('x2',e.clientX-bx.left);c.setAttribute('opacity','.5')}
     if(!hoverMk)hoverMk=L.circleMarker(r.coords[i],{radius:7,color:'#fff',weight:3,fillColor:'#15171c',fillOpacity:1}).addTo(map);else hoverMk.setLatLng(r.coords[i])};
   s.onpointerleave=()=>{if(hoverMk){hoverMk.remove();hoverMk=null}};
+}
+/* Google Maps : 8 points de passage répartis sur le tracé, calés sur les virages marqués proches */
+const GMW=8;
+function gmaps(r){
+  const ll=c=>c[0].toFixed(6)+','+c[1].toFixed(6),pts=[];
+  for(let k=1;k<=GMW;k++){
+    const t=k*r.L/(GMW+1),near=r.turns.filter(x=>Math.abs(x.at-t)<Math.min(200,r.L/(GMW+1)/2.5));
+    const best=near.sort((a,b)=>Math.abs(b.d)-Math.abs(a.d))[0];
+    pts.push(r.coords[best?best.i:idxAt(r,t)]);
+  }
+  const s=r.coords[0],e=r.coords.at(-1);
+  return 'https://www.google.com/maps/dir/?api=1&travelmode=walking&origin='+ll(s)+'&destination='+ll(e)+'&waypoints='+encodeURIComponent(pts.map(ll).join('|'));
 }
 function gpx(r,name){
   const pts=r.coords.map(c=>`<trkpt lat="${c[0]}" lon="${c[1]}"><ele>${c[2]}</ele></trkpt>`).join('\n');
@@ -453,7 +472,12 @@ function ask(msg,ok,fn){const d=document.createElement('div');d.className='dlg';
 renderSaved();
 
 /* ---------- suivi ---------- */
-let following=null;
+let following=null,voice=store.get('rp-voice',true);
+function say(t){if(!voice||!('speechSynthesis' in window))return;try{const u=new SpeechSynthesisUtterance(t);u.lang='fr-FR';u.rate=1.05;speechSynthesis.cancel();speechSynthesis.speak(u)}catch{}}
+function syncVoice(){$('#voice').textContent='Voix : '+(voice?'oui':'non');$('#voice').setAttribute('aria-pressed',voice)}
+$('#voice').onclick=()=>{voice=!voice;store.set('rp-voice',voice);syncVoice();if(voice)say('Guidage vocal activé');else speechSynthesis?.cancel()};
+syncVoice();
+const spokenTurn=d=>{const t=turnTxt(d);return t[0].toLowerCase()+t.slice(1)};
 function startFollow(r){
   const F=following={r,prog:0,t0:Date.now(),gps:0,last:null,off:false,watch:null,sim:null,auto:true,lock:null,done:false};
   document.body.classList.add('follow');$('#hudTop').classList.remove('hidden');$('#hudBot').classList.remove('hidden');
@@ -472,6 +496,7 @@ function startFollow(r){
     e=>{$('#turn').className='turn off';$('#turn').innerHTML=`<div><b>GPS indisponible</b><span>${e.code===1?'Autorise la localisation (page en HTTPS).':'Recherche du signal…'} Tu peux tester avec « Simulation ».</span></div>`},
     {enableHighAccuracy:true,maximumAge:1000,timeout:20000});
   $('#turn').className='turn';$('#turn').innerHTML='<div><b>Recherche GPS…</b><span>Va au départ (épingle) pour commencer.</span></div>';
+  say(`Parcours de ${km1(r.L).replace(',',' virgule ')} kilomètres. Bonne course !`);
   hud();
 }
 function nearest(r,p,from,to){
@@ -493,7 +518,11 @@ function onPos(p,acc){
   if(n.d>35){const g=nearest(r,p,1,r.coords.length);if(g.d<35&&(F.prog<50||g.at>F.prog-60))n=g}
   const was=F.off;F.off=n.d>45;
   if(!F.off){F.prog=Math.max(F.prog,n.at);F.seen=true}
-  if(F.off&&!was&&F.seen&&navigator.vibrate)navigator.vibrate([300,150,300]);
+  if(F.off&&!was&&F.seen){navigator.vibrate&&navigator.vibrate([300,150,300]);say('Attention, tu es sorti du parcours')}
+  if(!F.off&&was&&F.seen)say('Retour sur le parcours');
+  const kmN=Math.floor(F.prog/1000);
+  if(F.seen&&kmN>(F.kmA||0)&&r.L-F.prog>150){F.kmA=kmN;hud();const p=$('#sPace').textContent.split(':');
+    say(`${kmN} kilomètre${kmN>1?'s':''}.`+(p.length===2?` Allure ${+p[0]} minutes ${+p[1]||''} au kilomètre.`:''))}
   const k=idxAt(r,F.prog);
   F.doneL.setLatLngs([...r.coords.slice(0,k),p]);F.rest.setLatLngs([p,...r.coords.slice(k)]);
   if(F.auto)map.panTo(p,{animate:true});
@@ -510,11 +539,14 @@ function hud(){
   const t=$('#turn');
   if(F.off&&F.seen){t.className='turn off';t.innerHTML=`<div><b>Hors parcours</b><span>Tu es à ${Math.round(F.offD)} m du tracé rouge.</span></div>`;return}
   if(!F.seen){t.className='turn';t.innerHTML=`<div><b>Rejoins le départ</b><span>À ${Math.round(hav(F.last,r.coords[0]))} m</span></div>`;return}
-  if(!F.done&&r.L-F.prog<25){F.done=true;navigator.vibrate&&navigator.vibrate([200,100,200,100,400])}
+  if(!F.done&&r.L-F.prog<25){F.done=true;navigator.vibrate&&navigator.vibrate([200,100,200,100,400]);say(`Parcours terminé ! ${km1(F.prog).replace(',',' virgule ')} kilomètres en ${$('#sTime').textContent.replace(':',' minutes ')}. Bravo !`)}
   if(F.done){t.className='turn';t.innerHTML=`<div><b>Parcours terminé !</b><span>${km(F.prog)} km en ${$('#sTime').textContent}</span></div>`;return}
   const nx=r.turns.find(x=>x.at>F.prog+5),dn=nx?nx.at-F.prog:r.L-F.prog;
   t.className='turn';
   t.innerHTML=nx&&dn<r.L-F.prog?`${arrow(nx.d)}<div><b>${dn<1000?Math.round(dn/10)*10+' m':km1(dn)+' km'}</b><span>${turnTxt(nx.d)}</span></div>`:`${arrow(0)}<div><b>${Math.round(dn)} m</b><span>jusqu'à l'arrivée</span></div>`;
+  if(nx){F.ann=F.ann||{};const st=F.ann[nx.at]||0;
+    if(st<1&&dn<=130&&dn>45){F.ann[nx.at]=1;say(`Dans ${Math.round(dn/10)*10} mètres, ${spokenTurn(nx.d)}`)}
+    else if(st<2&&dn<=30){F.ann[nx.at]=2;say(turnTxt(nx.d))}}
   if(nx&&dn<40&&F.warned!==nx.at){F.warned=nx.at;navigator.vibrate&&navigator.vibrate(120)}
 }
 function stopFollow(){
