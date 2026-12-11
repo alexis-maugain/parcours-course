@@ -119,7 +119,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
 <div class="app">
 <aside id="side">
   <h1><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect x="1" y="7" width="32" height="20" rx="10" fill="none" stroke="#ff4f2b" stroke-width="4"/><rect x="7" y="13" width="20" height="8" rx="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>Parcours de course</h1>
-  <p class="sub">Choisis un départ et une distance : l'appli te propose des boucles plutôt plates, sur chemins quand c'est possible.</p>
+  <p class="sub">Choisis un départ et une distance : l'appli te propose des boucles plates ou vallonnées, sur chemins quand c'est possible.</p>
 
   <h2>Départ</h2>
   <form class="search" id="sform">
@@ -138,7 +138,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
   <div class="seg" id="segType"><button data-v="loop" aria-pressed="true">Boucle</button><button data-v="oab" aria-pressed="false">Aller-retour</button></div>
 
   <h2>Dénivelé</h2>
-  <div class="seg" id="segFlat"><button data-v="0" aria-pressed="false">Peu importe</button><button data-v="1" aria-pressed="false">Plutôt plat</button><button data-v="2" aria-pressed="true">Le plus plat</button></div>
+  <div class="seg" id="segFlat"><button data-v="2" aria-pressed="true">Le plus plat</button><button data-v="0" aria-pressed="false">Peu importe</button><button data-v="3" aria-pressed="false">Le plus de côtes</button></div>
 
   <h2>Type de voies</h2>
   <div class="seg" id="segPath"><button data-v="0" aria-pressed="false">Indifférent</button><button data-v="1" aria-pressed="true">Chemins</button><button data-v="2" aria-pressed="false">Chemins max</button></div>
@@ -196,6 +196,7 @@ const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{re
 
 /* ---------- état ---------- */
 const prefs=Object.assign({d:10,type:'loop',flat:2,path:1},store.get('rp-prefs',{}));
+if(prefs.flat===1)prefs.flat=2;
 let start=store.get('rp-start',null),cands=[],sel=-1,profCache={};
 
 /* ---------- carte ---------- */
@@ -248,7 +249,7 @@ function progress(f){const b=$('#bar');b.style.display=f==null?'none':'block';b.
 
 /* ---------- profil BRouter « course à pied » ---------- */
 function profileText(flat,path){
-  const up=[0,40,120][flat],dn=[0,15,50][flat];
+  const up=[0,40,120,0][flat],dn=[0,15,50,0][flat];
   const f=[[1,1,1.2,1.6,2.5],[1,1.4,2.2,3.2,5],[1,2.2,3.5,5,8]][path];
   return `---context:global
 assign validForFoot = 1
@@ -356,7 +357,7 @@ async function candidate(theta,D,prof,tick){
   }
   best.theta=theta;return best;
 }
-const SC={0:[0,0],1:[1.2,1],2:[3,2.5]};
+const SC={0:[0,0],2:[3,2.5],3:[-2,0]};
 function score(r){
   const pathF=r.mix?r.mix.path/r.L:0,ascKm=r.asc/(r.L/1000),ov=prefs.type==='loop'?overlap(r):0;
   r.ov=ov;return 4*r.err+SC[prefs.flat][0]*ascKm/10+[0.2,0.8,1.5][prefs.path]*(1-pathF)+1.2*ov;
@@ -364,7 +365,7 @@ function score(r){
 
 $('#gen').onclick=async()=>{
   if(!start)return status('Choisis d\'abord un point de départ.',1);
-  const D=prefs.d*1000,n=4,b=$('#gen');b.disabled=true;let done=0;const total=n*2;
+  const D=prefs.d*1000,n=prefs.flat===3?6:4,b=$('#gen');b.disabled=true;let done=0;const total=n*2;
   status('Calcul des itinéraires… (10 à 30 s)');progress(0);
   try{
     const prof=await profileId();const off=Math.random()*90;
